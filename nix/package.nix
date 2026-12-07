@@ -1,12 +1,15 @@
 { pkgs, ... }:
-pkgs.writeShellApplication {
-  name = "nix-remote";
-  runtimeInputs = with pkgs; [
-    nushell
-    nix-eval-jobs
-    nix-fast-build
+pkgs.writers.writeNuBin "nix-remote" {
+  makeWrapperArgs = [
+    "--prefix"
+    "PATH"
+    ":"
+    (pkgs.lib.makeBinPath (
+      with pkgs;
+      [
+        nix-eval-jobs
+        nix-fast-build
+      ]
+    ))
   ];
-  text = ''
-    exec nu "${../src/nix-remote.nu}" "$@"
-  '';
-}
+} (pkgs.lib.readFile ../src/nix-remote.nu)
