@@ -73,6 +73,14 @@
               files = "\\.nu$";
             };
             actionlint.enable = true;
+            markdownlint-cli2 = {
+              enable = true;
+              excludes = [
+                "^LICENSE\\.md$"
+                "^\\.github/.*"
+              ];
+              settings.configuration.config.MD013 = false;
+            };
           };
 
           packages = {
