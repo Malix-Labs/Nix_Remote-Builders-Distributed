@@ -28,78 +28,79 @@ nix run github:Malix-Labs/Nix_Remote-Builders-Distributed -- build .#myHeavyPack
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    actor User as You (Terminal)
-    participant CLI as nix-remote (Nushell)
-    participant Eval as nix-eval-jobs / nix dry-run
-    participant Provider as GitHub Actions
-    participant Runners as Cloud Runners (Matrix)
-    participant Tailnet as Tailscale Tailnet
+		autonumber
+		actor User as You (Terminal)
+		participant CLI as nix-remote (Nushell)
+		participant Eval as nix-eval-jobs / nix dry-run
+		participant Provider as GitHub Actions
+		participant Runners as Cloud Runners (Matrix)
+		participant Tailnet as Tailscale Tailnet
 
-    User->>CLI: nix-remote build .#target
-    CLI->>Eval: Inspect unbuilt derivations (nix-eval-jobs or nix build --dry-run)
-    Eval-->>CLI: Structured derivations (isCached, system)
+		User->>CLI: nix-remote build .#target
+		CLI->>Eval: Inspect unbuilt derivations (nix-eval-jobs or nix build --dry-run)
+		Eval-->>CLI: Structured derivations (isCached, system)
 
-    alt All derivations cached
-        CLI->>User: Executes locally in <50ms (0 cloud minutes)
-    else Unbuilt derivations found
-        CLI->>CLI: Calculate optimal matrix & unique session ID
-        CLI->>Provider: Dispatch workflow (passes matrix, session_id)
-        
-        par Runners Boot in Parallel
-            Provider->>Runners: Provision ubuntu-latest / ubuntu-26.04-arm / macos-latest
-            Runners->>Runners: Setup Nix + Magic Nix Cache
-            Runners->>Tailnet: tailscale up --ssh (Tailscale SSH enabled)
-        end
+		alt All derivations cached
+				CLI->>User: Executes locally in <50ms (0 cloud minutes)
+		else Unbuilt derivations found
+				CLI->>CLI: Calculate optimal matrix & unique session ID
+				CLI->>Provider: Dispatch workflow (passes matrix, session_id)
 
-        CLI->>Runners: Parallel readiness probing (par-each via SSH)
-        Runners-->>CLI: All builders online!
+				par Runners Boot in Parallel
+						Provider->>Runners: Provision ubuntu-latest / ubuntu-26.04-arm / macos-latest
+						Runners->>Runners: Setup Nix + Magic Nix Cache
+						Runners->>Tailnet: tailscale up --ssh (Tailscale SSH enabled)
+				end
 
-        CLI->>Runners: Execute build (nix build / nix-fast-build with ssh-ng://...)
-        Runners-->>CLI: Stream build logs & store outputs
+				CLI->>Runners: Parallel readiness probing (par-each via SSH)
+				Runners-->>CLI: All builders online!
 
-        CLI->>Runners: ssh "touch /tmp/nix-builder-done"
-        Runners->>Tailnet: Logout (ephemeral node removed)
-        Runners->>Runners: VM destroyed
-    end
+				CLI->>Runners: Execute build (nix build / nix-fast-build with ssh-ng://...)
+				Runners-->>CLI: Stream build logs & store outputs
+
+				CLI->>Runners: ssh "touch /tmp/nix-builder-done"
+				Runners->>Tailnet: Logout (ephemeral node removed)
+				Runners->>Runners: VM destroyed
+		end
 ```
 
 ## Prerequisites
 
 1. **Tailscale & Tailscale SSH**:
-   - Set up Tailscale authentication in your runner repository (`<owner>/<repo>`). You can use any of the following methods:
-     - **Method A: Workload Identity Federation / OIDC (Recommended, Secretless)**:
-       Create a Trust Credential in [Tailscale Admin → Trust credentials](https://login.tailscale.com/admin/settings/trust-credentials) for GitHub Actions with `tag:nix-builder`. Store `TS_OAUTH_CLIENT_ID` and `TS_AUDIENCE`:
+	- Set up Tailscale authentication in your runner repository (`<owner>/<repo>`). You can use any of the following methods:
+		- **Method A: Workload Identity Federation / OIDC (Recommended, Secretless)**:
+			Create a Trust Credential in [Tailscale Admin → Trust credentials](https://login.tailscale.com/admin/settings/trust-credentials) for GitHub Actions with `tag:nix-builder`. Store `TS_OAUTH_CLIENT_ID` and `TS_AUDIENCE`:
 
-       ```sh
-       gh secret set TS_OAUTH_CLIENT_ID --repo <owner>/<repo> --body "<your-client-id>"
-       gh secret set TS_AUDIENCE --repo <owner>/<repo> --body "<your-audience>"
-       ```
+			```sh
+			gh secret set TS_OAUTH_CLIENT_ID --repo <owner>/<repo> --body "<your-client-id>"
+			gh secret set TS_AUDIENCE --repo <owner>/<repo> --body "<your-audience>"
+			```
 
-     - **Method B: OAuth Client Credentials**:
-       Create an OAuth client in [Tailscale Admin → OAuth clients](https://login.tailscale.com/admin/settings/oauth-clients) with the `auth_keys` write scope and `tag:nix-builder`. Store `TS_OAUTH_CLIENT_ID` and `TS_OAUTH_SECRET`:
+		- **Method B: OAuth Client Credentials**:
+			Create an OAuth client in [Tailscale Admin → OAuth clients](https://login.tailscale.com/admin/settings/oauth-clients) with the `auth_keys` write scope and `tag:nix-builder`. Store `TS_OAUTH_CLIENT_ID` and `TS_OAUTH_SECRET`:
 
-       ```sh
-       gh secret set TS_OAUTH_CLIENT_ID --repo <owner>/<repo> --body "<your-client-id>"
-       gh secret set TS_OAUTH_SECRET --repo <owner>/<repo> --body "<your-client-secret>"
-       ```
+			```sh
+			gh secret set TS_OAUTH_CLIENT_ID --repo <owner>/<repo> --body "<your-client-id>"
+			gh secret set TS_OAUTH_SECRET --repo <owner>/<repo> --body "<your-client-secret>"
+			```
 
-     *(Note: Secrets can be added as Repository Secrets or scoped within a GitHub Actions Environment e.g. `--env "Nix Builders"`).*
-   - Enable Tailscale SSH for `tag:nix-builder` in your [Tailscale ACL Policy](https://login.tailscale.com/admin/acls):
+		*(Note: Secrets can be added as Repository Secrets or scoped within a GitHub Actions Environment e.g. `--env "Nix Builders"`).*
 
-     ```json
-     "ssh": [
-       {
-         "action": "accept",
-         "src": ["autogroup:member"],
-         "dst": ["tag:nix-builder"],
-         "users": ["runner", "root", "autogroup:nonroot"]
-       }
-     ]
-     ```
+	- Enable Tailscale SSH for `tag:nix-builder` in your [Tailscale ACL Policy](https://login.tailscale.com/admin/acls):
+
+		```json
+		"ssh": [
+			{
+				"action": "accept",
+				"src": ["autogroup:member"],
+				"dst": ["tag:nix-builder"],
+				"users": ["runner", "root", "autogroup:nonroot"]
+			}
+		]
+		```
 
 2. **GitHub CLI (`gh`)**:
-   - Installed locally and authenticated (`gh auth login`).
+	- Installed locally and authenticated (`gh auth login`).
 3. **Nix with Flakes enabled**.
 
 ## Runner Setup (GitHub Workflow)
@@ -121,173 +122,173 @@ Template: [`examples/nix-builder.yml`](examples/nix-builder.yml)
 
 1. Add input to `flake.nix`:
 
-   ```nix
-   inputs.nix-remote-builders = {
-     url = "github:Malix-Labs/Nix_Remote-Builders-Distributed";
-     inputs.nixpkgs.follows = "nixpkgs";
-   };
-   ```
+	```nix
+	inputs.nix-remote-builders = {
+		url = "github:Malix-Labs/Nix_Remote-Builders-Distributed";
+		inputs.nixpkgs.follows = "nixpkgs";
+	};
+	```
 
 2. Use as:
-   - **Home Manager Module (Recommended)**:
+	- **Home Manager Module (Recommended)**:
 
-     ```nix
-     imports = [
-       inputs.nix-remote-builders.homeManagerModules.default
-     ];
-     ```
+		```nix
+		imports = [
+			inputs.nix-remote-builders.homeManagerModules.default
+		];
+		```
 
-   - **Package**:
+	- **Package**:
 
-     ```nix
-     inputs.nix-remote-builders.packages.${pkgs.stdenv.hostPlatform.system}.default
-     ```
+		```nix
+		inputs.nix-remote-builders.packages.${pkgs.stdenv.hostPlatform.system}.default
+		```
 
-   - **Imperative Profile**:
-     - **`nix profile`**:
+	- **Imperative Profile**:
+		- **`nix profile`**:
 
-       ```sh
-       nix profile install github:Malix-Labs/Nix_Remote-Builders-Distributed
-       ```
+			```sh
+			nix profile install github:Malix-Labs/Nix_Remote-Builders-Distributed
+			```
 
-     - **`nix-env` (legacy)**:
+		- **`nix-env` (legacy)**:
 
-       ```sh
-       nix-env -iE '(import <nixpkgs> {}).callPackage (fetchTarball "https://github.com/Malix-Labs/Nix_Remote-Builders-Distributed/archive/main.tar.gz") {}'
-       ```
+			```sh
+			nix-env -iE '(import <nixpkgs> {}).callPackage (fetchTarball "https://github.com/Malix-Labs/Nix_Remote-Builders-Distributed/archive/main.tar.gz") {}'
+			```
 
-   - **Ephemeral Shell**:
-     - **`nix shell`**:
+	- **Ephemeral Shell**:
+		- **`nix shell`**:
 
-       ```sh
-       nix shell github:Malix-Labs/Nix_Remote-Builders-Distributed
-       ```
+			```sh
+			nix shell github:Malix-Labs/Nix_Remote-Builders-Distributed
+			```
 
-     - **`nix-shell` (legacy)**:
+		- **`nix-shell` (legacy)**:
 
-       ```sh
-       nix-shell -p '(import <nixpkgs> {}).callPackage (fetchTarball "https://github.com/Malix-Labs/Nix_Remote-Builders-Distributed/archive/main.tar.gz") {}'
-       ```
+			```sh
+			nix-shell -p '(import <nixpkgs> {}).callPackage (fetchTarball "https://github.com/Malix-Labs/Nix_Remote-Builders-Distributed/archive/main.tar.gz") {}'
+			```
 
-   - **Ephemeral Run**:
-     - **`nix run`**:
+	- **Ephemeral Run**:
+		- **`nix run`**:
 
-       ```sh
-       nix run github:Malix-Labs/Nix_Remote-Builders-Distributed -- --repo <owner>/<repo> build .#target
-       ```
+			```sh
+			nix run github:Malix-Labs/Nix_Remote-Builders-Distributed -- --repo <owner>/<repo> build .#target
+			```
 
-     - **`nix-shell --run` (legacy)**:
+		- **`nix-shell --run` (legacy)**:
 
-       ```sh
-       nix-shell -p '(import <nixpkgs> {}).callPackage (fetchTarball "https://github.com/Malix-Labs/Nix_Remote-Builders-Distributed/archive/main.tar.gz") {}' --run 'nix-remote --repo <owner>/<repo> build .#target'
-       ```
+			```sh
+			nix-shell -p '(import <nixpkgs> {}).callPackage (fetchTarball "https://github.com/Malix-Labs/Nix_Remote-Builders-Distributed/archive/main.tar.gz") {}' --run 'nix-remote --repo <owner>/<repo> build .#target'
+			```
 
 ### [`tack`](https://github.com/manic-systems/tack)
 
 1. Add dependency:
 
-   ```sh
-   tack add nix-remote-builders https://github.com/Malix-Labs/Nix_Remote-Builders-Distributed
-   ```
+	```sh
+	tack add nix-remote-builders https://github.com/Malix-Labs/Nix_Remote-Builders-Distributed
+	```
 
 2. Use as:
-   - **Home Manager Module (Recommended)**:
+	- **Home Manager Module (Recommended)**:
 
-     ```nix
-     imports = [
-       (import (import ./.tack).nix-remote-builders { inherit pkgs; }).homeManagerModules.default
-     ];
-     ```
+		```nix
+		imports = [
+			(import (import ./.tack).nix-remote-builders { inherit pkgs; }).homeManagerModules.default
+		];
+		```
 
-   - **Package**:
+	- **Package**:
 
-     ```nix
-     import (import ./.tack).nix-remote-builders { inherit pkgs; }
-     ```
+		```nix
+		import (import ./.tack).nix-remote-builders { inherit pkgs; }
+		```
 
 ### [`npins`](https://github.com/andir/npins)
 
 1. Add dependency:
 
-   ```sh
-   npins add git https://github.com/Malix-Labs/Nix_Remote-Builders-Distributed -n nix-remote-builders
-   ```
+	```sh
+	npins add git https://github.com/Malix-Labs/Nix_Remote-Builders-Distributed -n nix-remote-builders
+	```
 
 2. Use as:
-   - **Home Manager Module (Recommended)**:
+	- **Home Manager Module (Recommended)**:
 
-     ```nix
-     imports = [
-       (import (import ./npins).nix-remote-builders { inherit pkgs; }).homeManagerModules.default
-     ];
-     ```
+		```nix
+		imports = [
+			(import (import ./npins).nix-remote-builders { inherit pkgs; }).homeManagerModules.default
+		];
+		```
 
-   - **Package**:
+	- **Package**:
 
-     ```nix
-     import (import ./npins).nix-remote-builders { inherit pkgs; }
-     ```
+		```nix
+		import (import ./npins).nix-remote-builders { inherit pkgs; }
+		```
 
 ### [`niv`](https://github.com/nmattia/niv)
 
 1. Add dependency:
 
-   ```sh
-   niv add Malix-Labs/Nix_Remote-Builders-Distributed -n nix-remote-builders
-   ```
+	```sh
+	niv add Malix-Labs/Nix_Remote-Builders-Distributed -n nix-remote-builders
+	```
 
 2. Use as:
-   - **Home Manager Module (Recommended)**:
+	- **Home Manager Module (Recommended)**:
 
-     ```nix
-     imports = [
-       (import (import ./nix/sources.nix).nix-remote-builders { inherit pkgs; }).homeManagerModules.default
-     ];
-     ```
+		```nix
+		imports = [
+			(import (import ./nix/sources.nix).nix-remote-builders { inherit pkgs; }).homeManagerModules.default
+		];
+		```
 
-   - **Package**:
+	- **Package**:
 
-     ```nix
-     import (import ./nix/sources.nix).nix-remote-builders { inherit pkgs; }
-     ```
+		```nix
+		import (import ./nix/sources.nix).nix-remote-builders { inherit pkgs; }
+		```
 
 ### `builtins.fetchGit`
 
 - **Home Manager Module (Recommended)**:
 
-  ```nix
-  imports = [
-    (import (builtins.fetchGit {
-      url = "https://github.com/Malix-Labs/Nix_Remote-Builders-Distributed.git";
-      rev = "<COMMIT_HASH>";
-    }) { inherit pkgs; }).homeManagerModules.default
-  ];
-  ```
+	```nix
+	imports = [
+		(import (builtins.fetchGit {
+			url = "https://github.com/Malix-Labs/Nix_Remote-Builders-Distributed.git";
+			rev = "<COMMIT_HASH>";
+		}) { inherit pkgs; }).homeManagerModules.default
+	];
+	```
 
 - **Package**:
 
-  ```nix
-  import (builtins.fetchGit {
-    url = "https://github.com/Malix-Labs/Nix_Remote-Builders-Distributed.git";
-    rev = "<COMMIT_HASH>";
-  }) { inherit pkgs; }
-  ```
+	```nix
+	import (builtins.fetchGit {
+		url = "https://github.com/Malix-Labs/Nix_Remote-Builders-Distributed.git";
+		rev = "<COMMIT_HASH>";
+	}) { inherit pkgs; }
+	```
 
 ### `builtins.getFlake`
 
 - **Home Manager Module (Recommended)**:
 
-  ```nix
-  imports = [
-    (builtins.getFlake "github:Malix-Labs/Nix_Remote-Builders-Distributed/<REV_OR_TAG>").homeManagerModules.default
-  ];
-  ```
+	```nix
+	imports = [
+		(builtins.getFlake "github:Malix-Labs/Nix_Remote-Builders-Distributed/<REV_OR_TAG>").homeManagerModules.default
+	];
+	```
 
 - **Package**:
 
-  ```nix
-  (builtins.getFlake "github:Malix-Labs/Nix_Remote-Builders-Distributed/<REV_OR_TAG>").packages.${pkgs.stdenv.hostPlatform.system}.default
-  ```
+	```nix
+	(builtins.getFlake "github:Malix-Labs/Nix_Remote-Builders-Distributed/<REV_OR_TAG>").packages.${pkgs.stdenv.hostPlatform.system}.default
+	```
 
 ### Configuration
 
@@ -297,12 +298,12 @@ Configure your target runner repository and options in your Home Manager configu
 
 ```nix
 programs.nix-remote = {
-  enable = true;
-  settings = {
-    repo = "<owner>/<repo>"; # Target repository hosting your .github/workflows/nix-builder.yml
-    environment = "<env-name>"; # Optional: custom GitHub Actions environment containing secrets
-    tailscale_tags = "tag:nix-builder"; # Optional: custom Tailscale ACL tags
-  };
+	enable = true;
+	settings = {
+		repo = "<owner>/<repo>"; # Target repository hosting your .github/workflows/nix-builder.yml
+		environment = "<env-name>"; # Optional: custom GitHub Actions environment containing secrets
+		tailscale_tags = "tag:nix-builder"; # Optional: custom Tailscale ACL tags
+	};
 };
 ```
 
@@ -347,29 +348,29 @@ nix-remote --repo <owner>/<repo> build .#target
 Distribute Nix builds across on-demand cloud runners over Tailscale SSH.
 
 Usage:
-  > nix-remote {flags} ...(rest) 
+	> nix-remote {flags} ...(rest)
 
 Flags:
-  -h, --help: Display the help message for this command
-  --provider <string>: Cloud provider backend (default: 'gha')
-  --fast: Use nix-fast-build for pipelined eval + remote builds
-  --built-in: Force standard nix CLI executor
-  --max-runners <int>: Maximum auto-scaled runners (default: 4)
-  --runners <int>: Force an exact total number of runners
-  --x86 <int>: Force an exact x86_64-linux runner count
-  --arm <int>: Force an exact aarch64-linux runner count
-  --darwin <int>: Force an exact aarch64-darwin runner count
-  --local-jobs <int>: Local Nix jobs limit (0 offloads all builds to remote) (default: 0)
-  --timeout-startup <int>: Seconds to wait for initial runner connection (default: 300)
-  --timeout-idle <int>: Seconds of inactivity before runner disconnects (default: 300)
-  --timeout-linger <int>: Seconds to keep runner alive after build completion (default: 0)
-  --repo <string>: Target repository hosting the runner workflow (owner/repo)
-  --environment <string>: GitHub Actions environment name containing secrets
-  --tailscale-tags <string>: Tailscale ACL tags to apply to runner nodes
-  --keep-alive: Keep runners alive after command finishes
+	-h, --help: Display the help message for this command
+	--provider <string>: Cloud provider backend (default: 'gha')
+	--fast: Use nix-fast-build for pipelined eval + remote builds
+	--built-in: Force standard nix CLI executor
+	--max-runners <int>: Maximum auto-scaled runners (default: 4)
+	--runners <int>: Force an exact total number of runners
+	--x86 <int>: Force an exact x86_64-linux runner count
+	--arm <int>: Force an exact aarch64-linux runner count
+	--darwin <int>: Force an exact aarch64-darwin runner count
+	--local-jobs <int>: Local Nix jobs limit (0 offloads all builds to remote) (default: 0)
+	--timeout-startup <int>: Seconds to wait for initial runner connection (default: 300)
+	--timeout-idle <int>: Seconds of inactivity before runner disconnects (default: 300)
+	--timeout-linger <int>: Seconds to keep runner alive after build completion (default: 0)
+	--repo <string>: Target repository hosting the runner workflow (owner/repo)
+	--environment <string>: GitHub Actions environment name containing secrets
+	--tailscale-tags <string>: Tailscale ACL tags to apply to runner nodes
+	--keep-alive: Keep runners alive after command finishes
 
 Parameters:
-  ...rest <string>: Nix command and arguments (e.g. build .#default)
+	...rest <string>: Nix command and arguments (e.g. build .#default)
 ```
 
 ## Runner Lifecycle & Watchdog

@@ -63,13 +63,15 @@ jobs:
       matrix: ${{ fromJSON(inputs.matrix) }}
     steps:
       - name: "Checkout repository"
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: "Setup Nix and Magic Cache"
         uses: Malix-Labs/CIX/.github/actions/nix-setup@main
 
       - name: "Connect Tailscale with SSH"
-        uses: tailscale/github-action@v4
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
@@ -80,11 +82,11 @@ jobs:
 
       - name: "Watchdog: Connection & Idle Lifecycle"
         shell: bash
+        env:
+          TIMEOUT_STARTUP: ${{ inputs.timeout_startup }}
+          TIMEOUT_IDLE: ${{ inputs.timeout_idle }}
+          TIMEOUT_LINGER: ${{ inputs.timeout_linger }}
         run: |
-          TIMEOUT_STARTUP="${{ inputs.timeout_startup }}"
-          TIMEOUT_IDLE="${{ inputs.timeout_idle }}"
-          TIMEOUT_LINGER="${{ inputs.timeout_linger }}"
-
           INTERVAL=10
           IDLE_SECS=0
           CONNECTED_ONCE=false
