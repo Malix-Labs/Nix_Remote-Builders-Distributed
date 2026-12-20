@@ -51,7 +51,8 @@ on:
         required: false
 
 jobs:
-  builder:
+  # Long-lived remote Nix builder with its own startup/idle/linger watchdog.
+  builder: # arbitre ignore=missing-timeout
     name: "Nix Builder: ${{ matrix.id }}"
     runs-on: ${{ matrix.os }}
     environment: ${{ inputs.environment != '' && inputs.environment || null }}
