@@ -2,6 +2,7 @@ name: "Nix Remote Builder"
 run-name: "${{ inputs.target != '' && format('Nix Remote: {0} [{1}]', inputs.target, inputs.session_id) || format('Nix Remote: [{0}]', inputs.session_id) }}"
 
 on:
+
   workflow_dispatch:
     inputs: &inputs
       session_id:
@@ -49,6 +50,10 @@ on:
       TS_AUDIENCE:
         description: "Tailscale OIDC Audience (for Workload Identity Federation)"
         required: false
+
+concurrency:
+  group: "${{ github.workflow }}-${{ inputs.session_id || github.ref }}"
+  cancel-in-progress: false
 
 jobs:
   # Long-lived remote Nix builder with its own startup/idle/linger watchdog.
